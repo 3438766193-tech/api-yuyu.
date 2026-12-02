@@ -4,7 +4,6 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
 <title>鱼鱼鱼 · 收藏夹</title>
-<meta name="description" content="鱼鱼鱼 · 收藏夹：按分组收藏链接、记录心得与星级的本地收藏页，本次只新增了飘落的动态雪花背景，其余内容与功能保持原样。"/>
 <link rel="preconnect" href="https://miaoda.feishu.cn"/>
 <link rel="stylesheet" href="https://miaoda.feishu.cn/fonts/css2?family=Noto+Sans+SC:wght@400;500;700&family=Noto+Serif+SC:wght@500&display=swap"/>
 <style>
@@ -319,6 +318,13 @@ body::before{
 .chg-form .btn{height:32px;padding:0 12px}
 .chg-sum{font-size:11.5px;color:#8A9AA4;margin-top:10px}
 
+/* ===== 雪花 ===== */
+#snow{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;z-index:6;overflow:hidden}
+.sf{
+  position:absolute;top:0;left:0;border-radius:50%;pointer-events:none;will-change:transform;
+  background:radial-gradient(circle, #ffffff 0%, #ffffff 34%, rgba(235,247,253,.82) 56%, rgba(178,213,234,0) 100%);
+}
+
 /* ===== 收藏星状态 ===== */
 .icon-btn.fav-btn.on{color:#DFA23C}
 .icon-btn.fav-btn.on svg{fill:#F7CE84;stroke:#DFA23C}
@@ -511,7 +517,7 @@ body::before{
         <button class="ctrl" id="prevBtn" type="button" title="上一个客户" aria-label="上一个客户">
           <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18.6 4.8v14.4L8.4 12z"/><rect x="4.6" y="4.8" width="2.6" height="14.4" rx="1.1"/></svg>
         </button>
-        <button class="ctrl main" id="playBtn" type="button" title="播放" aria-label="播放">
+        <button class="ctrl main snow-skip" id="playBtn" type="button" title="播放" aria-label="播放">
           <span id="playIcon"></span>
         </button>
         <button class="ctrl" id="nextBtn" type="button" title="下一个客户" aria-label="下一个客户">
@@ -522,7 +528,7 @@ body::before{
         </button>
       </div>
       <div class="ctrl-right">
-        <button class="btn primary" id="addGroup" type="button">新建</button>
+        <button class="btn primary snow-skip" id="addGroup" type="button">新建</button>
       </div>
     </div>
   </section>
@@ -569,6 +575,8 @@ body::before{
     </div>
   </div>
 </div>
+
+<div id="snow" aria-hidden="true"></div>
 
 <div class="reg-pop" id="regPop" hidden></div>
 <div class="reg-pop" id="vibePop" hidden></div>
@@ -1616,235 +1624,97 @@ function init(){
   setInterval(tickClock, 1000);
 }
 init();
-</script>
-<!-- ===== 雪花层：仅新增视觉特效，不拦截任何点击/输入，不影响原有功能 ===== -->
-<style>
-#snowCanvas{
-  position:fixed;inset:0;display:block;width:100%;height:100%;
-  pointer-events:none;-webkit-user-select:none;user-select:none;
-  z-index:5;
-}
-@media print{#snowCanvas{display:none!important}}
-</style>
-<canvas id="snowCanvas" aria-hidden="true"></canvas>
-<script>
+/* ============ 动态雪花 ============ */
 (function(){
-  var cvs = document.getElementById('snowCanvas');
-  if(!cvs || !cvs.getContext) return;
-  var ctx = cvs.getContext('2d');
-  var DPR = 1, W = 0, H = 0, flakes = [], sprites = {}, rafId = 0, last = 0;
-  var reduce = false, wind = 0, tAcc = 0;
-  try{
-    reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }catch(e){reduce = false;}
+  var layer = document.getElementById('snow');
+  if (!layer) return;
+  var flakes = [], docH = 0, timer = null;
 
-  var LAYERS = [
-    {r:[0.8,1.7],  v:[8,14],   a:[0.34,0.52], sway:[7,15],  freq:[0.10,0.20], blur:0, share:0.48},
-    {r:[1.7,3.0],  v:[15,25],  a:[0.50,0.72], sway:[13,27], freq:[0.07,0.15], blur:0, share:0.34},
-    {r:[3.0,5.2],  v:[23,37],  a:[0.60,0.88], sway:[20,42], freq:[0.05,0.11], blur:1, share:0.18}
-  ];
-
-  function rnd(a,b){ return a + Math.random()*(b-a); }
-  function pick(arr){ return arr[0] + Math.random()*(arr[1]-arr[0]); }
-
-  /* 预渲染柔光雪花贴图，逐帧只做 drawImage，移动端也稳 */
-  function spriteFor(r, blur){
-    var key = r.toFixed(1) + '|' + blur;
-    if(sprites[key]) return sprites[key];
-    var pad = r * 1.5;
-    var rad = (r + pad) * DPR;
-    var size = Math.max(4, Math.ceil(rad * 2));
-    var c = document.createElement('canvas');
-    c.width = c.height = size;
-    var g = c.getContext('2d');
-    var cx = size / 2;
-    var grd = g.createRadialGradient(cx, cx, 0, cx, cx, rad);
-    grd.addColorStop(0,    'rgba(255,255,255,1)');
-    grd.addColorStop(0.30, 'rgba(246,251,255,0.95)');
-    grd.addColorStop(0.52, 'rgba(200,228,246,0.80)');
-    grd.addColorStop(0.72, 'rgba(158,196,224,0.42)');
-    grd.addColorStop(0.88, 'rgba(150,190,218,0.12)');
-    grd.addColorStop(1,    'rgba(150,190,218,0)');
-    g.fillStyle = grd;
-    g.beginPath(); g.arc(cx, cx, rad, 0, Math.PI * 2); g.fill();
-    if(blur){
-      var c2 = document.createElement('canvas');
-      c2.width = c2.height = size;
-      var g2 = c2.getContext('2d');
-      try{ g2.filter = 'blur(' + (1.1 * DPR).toFixed(2) + 'px)'; }catch(e){}
-      g2.drawImage(c, 0, 0);
-      c = c2;
-    }
-    sprites[key] = {c:c, size:size / DPR};
-    return sprites[key];
+  function measure(){
+    docH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, window.innerHeight);
+    layer.style.height = docH + 'px';
   }
 
-  /* 六角雪花：给近景层点缀，少量即可 */
-  var crystal = null;
-  function crystalSprite(){
-    if(crystal) return crystal;
-    var S = Math.round(104 * Math.min(DPR, 2));
-    var c = document.createElement('canvas');
-    c.width = c.height = S;
-    var g = c.getContext('2d');
-    g.translate(S / 2, S / 2);
-    var R = S * 0.43;
-    g.lineCap = 'round';
-    g.lineWidth = Math.max(1, S * 0.024);
-    g.strokeStyle = 'rgba(255,255,255,0.96)';
-    try{
-      g.shadowColor = 'rgba(126,175,209,0.55)';
-      g.shadowBlur = S * 0.075;
-    }catch(e){}
-    for(var i = 0; i < 6; i++){
-      g.save();
-      g.rotate(i * Math.PI / 3);
-      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -R); g.stroke();
-      g.beginPath();
-      g.moveTo(0, -R * 0.46); g.lineTo(-R * 0.19, -R * 0.66);
-      g.moveTo(0, -R * 0.46); g.lineTo( R * 0.19, -R * 0.66);
-      g.moveTo(0, -R * 0.72); g.lineTo(-R * 0.12, -R * 0.86);
-      g.moveTo(0, -R * 0.72); g.lineTo( R * 0.12, -R * 0.86);
-      g.stroke();
-      g.restore();
-    }
-    crystal = {c:c, size:S / DPR};
-    return crystal;
-  }
-
-  function makeFlake(layerIndex){
-    var L = LAYERS[layerIndex];
-    var r = pick(L.r);
-    var f = {
-      L: layerIndex,
-      r: r,
-      x: Math.random() * W,
-      y: Math.random() * H,
-      vy: pick(L.v) * rnd(0.85, 1.2),
-      alpha: pick(L.a),
-      sway: pick(L.sway),
-      freq: pick(L.freq),
-      phase: Math.random() * Math.PI * 2,
-      windK: rnd(0.35, 1.25),
-      spin: rnd(-0.45, 0.45),
-      rot: Math.random() * Math.PI * 2,
-      star: false
-    };
-    f.sp = spriteFor(r, L.blur);
-    if(layerIndex === 2 && Math.random() < 0.26){
-      f.star = true;
-      f.sp = crystalSprite();
-      f.rot = Math.random() * Math.PI;
-    }
-    return f;
-  }
-
-  function build(){
-    DPR = Math.min(window.devicePixelRatio || 1, 2.5);
-    W = cvs.clientWidth || window.innerWidth;
-    H = cvs.clientHeight || window.innerHeight;
-    cvs.width = Math.round(W * DPR);
-    cvs.height = Math.round(H * DPR);
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    sprites = {}; crystal = null;
-
-    var target = Math.round(W * H / 12500);
-    target = Math.max(42, Math.min(150, target));
+  function make(n){
+    layer.innerHTML = '';
     flakes = [];
-    for(var i = 0; i < target; i++){
-      var pickV = Math.random(), idx = 2;
-      var c1 = LAYERS[0].share, c2 = c1 + LAYERS[1].share;
-      if(pickV < c1) idx = 0; else if(pickV < c2) idx = 1;
-      var f = makeFlake(idx);
-      f.y = Math.random() * H;  /* 首帧铺满，不是从顶上一起掉下来 */
+    var W = layer.clientWidth || window.innerWidth;
+    for (var i = 0; i < n; i++) {
+      var el = document.createElement('i');
+      var size = 3 + Math.random() * 6.5;
+      el.className = 'sf';
+      el.style.width = size + 'px';
+      el.style.height = size + 'px';
+      el.style.opacity = (0.38 + Math.random() * 0.45).toFixed(2);
+      el.dataset.base = el.style.opacity;
+      var f = {
+        el: el,
+        x: Math.random() * W,
+        y: Math.random() * docH,
+        vy: 0.25 + Math.random() * 0.9,
+        vx: -0.18 + Math.random() * 0.36,
+        ph: Math.random() * Math.PI * 2,
+        sp: 0.3 + Math.random() * 0.7
+      };
+      el.style.transform = 'translate3d(' + f.x.toFixed(1) + 'px,' + f.y.toFixed(1) + 'px,0)';
+      layer.appendChild(el);
       flakes.push(f);
     }
   }
 
-  function step(dt){
-    tAcc += dt;
-    wind = Math.sin(tAcc * 0.23) * 9 + Math.sin(tAcc * 0.071) * 14;
-    for(var i = 0; i < flakes.length; i++){
-      var f = flakes[i];
-      f.phase += Math.PI * 2 * f.freq * dt;
-      f.y += f.vy * dt;
-      f.x += (Math.cos(f.phase) * f.sway * Math.PI * 2 * f.freq + wind * f.windK) * dt;
-      f.rot += f.spin * dt;
-      if(f.y - f.r * 3 > H){
-        f.y = -f.r * rnd(2, 7);
-        f.x = Math.random() * (W + 80) - 40;
-      }
-      if(f.x < -60) f.x = W + 40;
-      else if(f.x > W + 60) f.x = -40;
+  function build(){
+    measure();
+    var n = Math.round(Math.min(110, Math.max(42, window.innerWidth / 9)));
+    make(n);
+  }
+
+  var ticking = false;
+
+  function step(t){
+    ticking = true;
+    var W = layer.clientWidth || window.innerWidth;
+    var skip = [], nodes = document.querySelectorAll('.snow-skip');
+    for (var k = 0; k < nodes.length; k++) {
+      var r = nodes[k].getBoundingClientRect();
+      skip.push({ x: r.left, y: r.top + window.scrollY, w: r.width, h: r.height });
     }
-  }
-
-  function draw(){
-    ctx.clearRect(0, 0, W, H);
-    for(var i = 0; i < flakes.length; i++){
+    for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
-      ctx.globalAlpha = f.alpha;
-      var s = f.star ? f.r * 4.4 : f.sp.size;
-      if(f.star){
-        ctx.save();
-        ctx.translate(f.x, f.y);
-        ctx.rotate(f.rot);
-        ctx.drawImage(f.sp.c, -s / 2, -s / 2, s, s);
-        ctx.restore();
-      }else{
-        ctx.drawImage(f.sp.c, f.x - s / 2, f.y - s / 2, s, s);
+      f.y += f.vy;
+      f.x += f.vx + Math.sin(t / 900 + f.ph) * 0.5;
+      if (f.y > docH + 10) { f.y = -10; f.x = Math.random() * W; }
+      if (f.x > W + 10) f.x = -10;
+      if (f.x < -10) f.x = W + 10;
+      f.el.style.transform = 'translate3d(' + f.x.toFixed(1) + 'px,' + f.y.toFixed(1) + 'px,0)';
+      var hidden = false;
+      for (var k2 = 0; k2 < skip.length; k2++) {
+        var sr = skip[k2];
+        if (f.x > sr.x - 4 && f.x < sr.x + sr.w + 4 && f.y > sr.y - 4 && f.y < sr.y + sr.h + 4) { hidden = true; break; }
       }
+      var op = hidden ? '0' : f.el.dataset.base;
+      if (f.el.style.opacity !== op) f.el.style.opacity = op;
     }
-    ctx.globalAlpha = 1;
-  }
-
-  function frame(now){
-    rafId = 0;
-    if(!last) last = now;
-    var dt = (now - last) / 1000;
-    last = now;
-    if(dt > 0.06) dt = 0.06;
-    step(dt);
-    draw();
-    rafId = requestAnimationFrame(frame);
-  }
-
-  function start(){
-    if(reduce) return;
-    if(rafId) return;
-    last = 0;
-    rafId = requestAnimationFrame(frame);
-  }
-  function stop(){
-    if(rafId){ cancelAnimationFrame(rafId); rafId = 0; }
+    timer = requestAnimationFrame(step);
   }
 
   build();
-  if(reduce){ draw(); }
-  else { start(); }
+  timer = requestAnimationFrame(step);
+  setTimeout(function(){
+    if (!ticking) {
+      if (timer) cancelAnimationFrame(timer);
+      timer = setInterval(function(){ step(Date.now()); }, 55);
+    }
+  }, 900);
 
-  var rt = 0;
   window.addEventListener('resize', function(){
-    clearTimeout(rt);
-    rt = setTimeout(function(){
-      stop();
-      build();
-      if(reduce) draw(); else start();
-    }, 180);
+    build();
   });
-
-  window.addEventListener('orientationchange', function(){
-    setTimeout(function(){ stop(); build(); if(reduce) draw(); else start(); }, 320);
-  });
-
-  document.addEventListener('visibilitychange', function(){
-    if(document.hidden) stop();
-    else if(!reduce) start();
-  });
-
-  window.addEventListener('pagehide', stop);
+  var lastH = docH;
+  setInterval(function(){
+    var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, window.innerHeight);
+    if (Math.abs(h - lastH) > 40) { lastH = h; measure(); }
+  }, 2500);
 })();
 </script>
-
 </body>
 </html>
