@@ -194,7 +194,7 @@ body.group-dragging #groups{touch-action:none}
 
 .gbody{display:grid;grid-template-rows:1fr;transition:grid-template-rows .3s cubic-bezier(.4,0,.2,1)}
 .gcard.collapsed .gbody{grid-template-rows:0fr}
-.gclip{overflow:hidden;min-height:0}
+.gclip{overflow:hidden;min-height:0;contain:layout paint}
 .ginner{padding:0 18px 16px}
 
 .note-wrap{
@@ -248,7 +248,7 @@ body.group-dragging #groups{touch-action:none}
 .link-detail{display:grid;grid-template-rows:1fr;transition:grid-template-rows .28s cubic-bezier(.4,0,.2,1)}
 .link.collapsed .link-detail{grid-template-rows:0fr}
 .link.collapsed .lnote:placeholder-shown{display:none}
-.ldclip{overflow:hidden;min-height:0}
+.ldclip{overflow:hidden;min-height:0;contain:layout paint}
 .ldinner{padding-top:1px}
 input.ltitle[readonly],input.lnote[readonly]{cursor:pointer}
 input.ltitle.is-editing,input.lnote.is-editing{cursor:text;background:#fff;box-shadow:0 0 0 2px #EAF5F9,0 0 0 1px var(--blue)}
@@ -2333,16 +2333,31 @@ init();
   var layer = document.getElementById('snow');
   if (!layer) return;
   var flakes = [], docH = 0, timer = null;
+  /* 缓存：图层宽度、遮挡区只在布局真的变了以后重算，不再每帧去量 */
+  var layerW = 0, skipRects = [], rectsDirty = true;
 
   function measure(){
     docH = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, window.innerHeight);
     layer.style.height = docH + 'px';
+    layerW = layer.clientWidth || window.innerWidth;
+    rectsDirty = true;
+  }
+
+  function refreshRects(){
+    rectsDirty = false;
+    var nodes = document.querySelectorAll('.snow-skip');
+    var out = new Array(nodes.length);
+    for (var k = 0; k < nodes.length; k++) {
+      var r = nodes[k].getBoundingClientRect();
+      out[k] = { x: r.left, y: r.top + window.scrollY, w: r.width, h: r.height };
+    }
+    skipRects = out;
   }
 
   function make(n){
     layer.innerHTML = '';
     flakes = [];
-    var W = layer.clientWidth || window.innerWidth;
+    var W = layerW || layer.clientWidth || window.innerWidth;
     for (var i = 0; i < n; i++) {
       var el = document.createElement('i');
       var size = 3 + Math.random() * 6.5;
@@ -2376,12 +2391,9 @@ init();
 
   function step(t){
     ticking = true;
-    var W = layer.clientWidth || window.innerWidth;
-    var skip = [], nodes = document.querySelectorAll('.snow-skip');
-    for (var k = 0; k < nodes.length; k++) {
-      var r = nodes[k].getBoundingClientRect();
-      skip.push({ x: r.left, y: r.top + window.scrollY, w: r.width, h: r.height });
-    }
+    if (rectsDirty) refreshRects();
+    var W = layerW || layer.clientWidth || window.innerWidth;
+    var skip = skipRects;
     for (var i = 0; i < flakes.length; i++) {
       var f = flakes[i];
       f.y += f.vy;
@@ -2413,10 +2425,15 @@ init();
   window.addEventListener('resize', function(){
     build();
   });
+  /* 折叠 / 展开动画结束之后再量一次，动画过程中完全不碰布局 */
+  document.addEventListener('transitionend', function(e){
+    if (e.propertyName === 'grid-template-rows') rectsDirty = true;
+  }, true);
   var lastH = docH;
   setInterval(function(){
     var h = Math.max(document.body.scrollHeight, document.documentElement.scrollHeight, window.innerHeight);
     if (Math.abs(h - lastH) > 40) { lastH = h; measure(); }
+    else rectsDirty = true;
   }, 2500);
 })();
 </script>
